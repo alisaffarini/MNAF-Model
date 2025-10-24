@@ -1,0 +1,90 @@
+# MNAF Model Configuration
+model:
+  # Visual Encoder (ResNet18)
+  visual_encoder:
+    pretrained: true
+    freeze_weights: true
+    feature_dim: 512
+    input_size: [3, 224, 224]
+  
+  # Pose Encoder (MLP)
+  pose_encoder:
+    input_dim: 9  # 3D pos + 3D rot for listener + 3D pos for speaker
+    hidden_dims: [128, 256, 512]
+    output_dim: 128
+    activation: "relu"
+  
+  # Conformer (Visual-Acoustic Fusion)
+  conformer:
+    input_dim: 512  # Visual features
+    audio_dim: 1    # Mono audio
+    hidden_dim: 256
+    num_heads: 8
+    num_layers: 6
+    dropout: 0.1
+  
+  # Acoustic Synthesis Block
+  acoustic_synthesis:
+    input_dim: 256  # Fused features
+    pose_dim: 128   # Pose embedding
+    hidden_dims: [512, 256, 128]
+    output_dim: 1   # Mono audio
+    kernel_size: 3
+    dilation_rates: [1, 2, 4, 8]
+    use_gating: true
+
+# Training Configuration
+training:
+  batch_size: 8
+  num_epochs: 100
+  learning_rate: 1e-4
+  weight_decay: 1e-5
+  optimizer: "adamw"
+  scheduler: "cosine"
+  warmup_epochs: 5
+  
+  # Loss weights
+  loss_weights:
+    waveform: 1.0
+    spectrogram: 0.5
+    perceptual: 0.1
+  
+  # Audio processing
+  sample_rate: 16000
+  audio_length: 4.0  # seconds
+  hop_length: 256
+  n_fft: 1024
+
+# Data Configuration
+data:
+  dataset_path: "./data/soundspaces"
+  train_split: 0.8
+  val_split: 0.1
+  test_split: 0.1
+  num_workers: 4
+  pin_memory: true
+  
+  # Data augmentation
+  augmentation:
+    audio_noise: 0.01
+    audio_shift: 0.1
+    image_flip: 0.5
+
+# Hardware Configuration
+hardware:
+  device: "cuda"
+  mixed_precision: true
+  gradient_accumulation_steps: 1
+
+# Logging and Checkpointing
+logging:
+  log_dir: "./logs"
+  log_interval: 100
+  save_interval: 10
+  eval_interval: 5
+  
+# Experiment Configuration
+experiment:
+  name: "mnaf_baseline"
+  description: "MNAF implementation with supervised learning"
+  tags: ["neural_acoustic_fields", "multimodal", "audio_synthesis"]
