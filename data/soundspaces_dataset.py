@@ -70,7 +70,7 @@ class SoundSpacesDataset(Dataset):
         print(f"Loaded {len(self.samples)} samples for {split} split")
     
     def _load_metadata(self) -> Dict[str, Any]:
-        """Load dataset metadata from JSON files."""
+        """Load dataset metadata from SoundSpaces format (pickle files)."""
         metadata_path = self.data_root / "metadata"
         
         if not metadata_path.exists():
@@ -78,66 +78,144 @@ class SoundSpacesDataset(Dataset):
         
         metadata = {}
         
-        # Load scene metadata
-        for scene_file in metadata_path.glob("*.json"):
-            scene_name = scene_file.stem
-            with open(scene_file, 'r') as f:
-                scene_data = json.load(f)
-                metadata[scene_name] = scene_data
+        # Load scene metadata from mp3d directory (SoundSpaces format)
+        mp3d_path = metadata_path / "mp3d"
+        if mp3d_path.exists():
+            for scene_dir in mp3d_path.iterdir():
+                if scene_dir.is_dir():
+                    scene_name = scene_dir.name
+                    graph_file = scene_dir / "graph.pkl"
+                    if graph_file.exists():
+                        try:
+                            import pickle
+                            with open(graph_file, 'rb') as f:
+                                graph_data = pickle.load(f)
+                                metadata[scene_name] = {
+                                    'graph': graph_data,
+                                    'scene_name': scene_name,
+                                    'dataset': 'mp3d'
+                                }
+                        except Exception as e:
+                            print(f"Warning: Could not load {graph_file}: {e}")
+        
+        # Also check replica directory if it exists
+        replica_path = metadata_path / "replica"
+        if replica_path.exists():
+            for scene_dir in replica_path.iterdir():
+                if scene_dir.is_dir():
+                    scene_name = scene_dir.name
+                    graph_file = scene_dir / "graph.pkl"
+                    if graph_file.exists():
+                        try:
+                            import pickle
+                            with open(graph_file, 'rb') as f:
+                                graph_data = pickle.load(f)
+                                metadata[scene_name] = {
+                                    'graph': graph_data,
+                                    'scene_name': scene_name,
+                                    'dataset': 'replica'
+                                }
+                        except Exception as e:
+                            print(f"Warning: Could not load {graph_file}: {e}")
         
         return metadata
     
     def _create_samples(self) -> List[Dict[str, Any]]:
-        """Create list of data samples from metadata."""
+        """Create list of data samples from SoundSpaces metadata."""
         samples = []
         
         for scene_name, scene_data in self.metadata.items():
-            # Get available receivers and sources
-            receivers = scene_data.get('receivers', [])
-            sources = scene_data.get('sources', [])
+            graph = scene_data.get('graph')
+            dataset = scene_data.get('dataset', 'mp3d')
             
-            # Create all possible combinations
-            for receiver in receivers:
-                for source in sources:
-                    sample = {
-                        'scene': scene_name,
-                        'receiver': receiver,
-                        'source': source,
-                        'receiver_pose': receiver.get('pose', {}),
-                        'source_pose': source.get('pose', {}),
-                        'rir_path': self._get_rir_path(scene_name, receiver['id'], source['id']),
-                        'image_path': self._get_image_path(scene_name, receiver['id']),
-                        'source_audio_path': self._get_source_audio_path(source['id'])
-                    }
-                    samples.append(sample)
+            if graph is None:
+                continue
+                
+            # Extract nodes from NetworkX graph
+            node_list = list(graph.nodes())
+            
+            # Create a limited number of samples for testing
+            # Use only first 3 nodes as sources and first 10 nodes as receivers
+            source_nodes = node_list[:3]  # Only 3 sources
+            receiver_nodes = node_list[:10]  # Only 10 receivers
+            
+            for source_node_id in source_nodes:
+                for receiver_node_id in receiver_nodes:
+                    if source_node_id != receiver_node_id:  # Don't use same node as source and receiver
+                        # Get node positions from graph
+                        source_point = graph.nodes[source_node_id].get('point', (0, 0, 0))
+                        receiver_point = graph.nodes[receiver_node_id].get('point', (0, 0, 0))
+                        
+                        # Convert numpy arrays to lists if needed
+                        if hasattr(source_point, 'tolist'):
+                            source_point = source_point.tolist()
+                        if hasattr(receiver_point, 'tolist'):
+                            receiver_point = receiver_point.tolist()
+                        
+                        sample = {
+                            'scene': scene_name,
+                            'dataset': dataset,
+                            'receiver_id': receiver_node_id,
+                            'source_id': source_node_id,
+                            'receiver_pose': receiver_point,
+                            'source_pose': source_point,
+                            'rir_path': self._get_rir_path(scene_name, receiver_node_id, source_node_id, dataset),
+                            'image_path': self._get_image_path(scene_name, receiver_node_id, dataset),
+                            'source_audio_path': self._get_source_audio_path(source_node_id)
+                        }
+                        samples.append(sample)
         
         # Split samples based on split type
         random.shuffle(samples)
         total_samples = len(samples)
         
         if self.split == "train":
-            self.samples = samples[:int(0.8 * total_samples)]
+            samples = samples[:int(0.8 * total_samples)]
         elif self.split == "val":
-            self.samples = samples[int(0.8 * total_samples):int(0.9 * total_samples)]
+            samples = samples[int(0.8 * total_samples):int(0.9 * total_samples)]
         else:  # test
-            self.samples = samples[int(0.9 * total_samples):]
+            samples = samples[int(0.9 * total_samples):]
         
-        return self.samples
+        return samples
     
-    def _get_rir_path(self, scene: str, receiver_id: str, source_id: str) -> str:
+    def _get_rir_path(self, scene: str, receiver_id: int, source_id: int, dataset: str = 'mp3d') -> str:
         """Get path to RIR file."""
-        rir_path = self.data_root / "binaural_rirs" / scene / f"{receiver_id}_{source_id}.wav"
+        rir_path = self.data_root / "binaural_rirs" / dataset / scene / "0" / f"{receiver_id}_{source_id}.wav"
         return str(rir_path)
     
-    def _get_image_path(self, scene: str, receiver_id: str) -> str:
+    def _get_image_path(self, scene: str, receiver_id: int, dataset: str = 'mp3d') -> str:
         """Get path to RGB image."""
-        image_path = self.data_root / "images" / scene / f"{receiver_id}.png"
+        # For now, return a placeholder path since we don't have actual images
+        # In a real implementation, you'd load actual RGB images
+        image_path = self.data_root / "images" / dataset / scene / f"{receiver_id}.jpg"
         return str(image_path)
     
-    def _get_source_audio_path(self, source_id: str) -> str:
+    def _get_source_audio_path(self, source_id: int) -> str:
         """Get path to source audio file."""
-        audio_path = self.data_root / "sounds" / f"{source_id}.wav"
-        return str(audio_path)
+        # Use a predefined list of common sound files to avoid slow directory scanning
+        common_sounds = [
+            "telephone.wav",
+            "beeps.wav", 
+            "bell.wav",
+            "alarm.wav",
+            "fan.wav",
+            "engine_1.wav",
+            "helicopter.wav",
+            "birds1.wav",
+            "water_waves_1.wav",
+            "machinery.wav"
+        ]
+        
+        sounds_dir = self.data_root / "sounds" / "1s_all"
+        if sounds_dir.exists():
+            # Use modulo to cycle through the predefined sounds
+            sound_name = common_sounds[source_id % len(common_sounds)]
+            sound_file = sounds_dir / sound_name
+            if sound_file.exists():
+                return str(sound_file)
+        
+        # Fallback to telephone.wav
+        return str(self.data_root / "sounds" / "1s_all" / "telephone.wav")
     
     def __len__(self) -> int:
         return len(self.samples)
