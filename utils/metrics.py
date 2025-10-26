@@ -51,10 +51,22 @@ class AudioMetrics:
         signal_power = np.sum(target ** 2)
         noise_power = np.sum((pred - target) ** 2)
         
-        if noise_power == 0:
-            return float('inf')
+        # Handle edge cases to prevent -inf
+        epsilon = 1e-10
+        
+        if signal_power < epsilon:
+            # Target is essentially silence - return very negative SDR
+            return -100.0
+        
+        if noise_power < epsilon:
+            # Perfect prediction
+            return 100.0
         
         sdr = 10 * np.log10(signal_power / noise_power)
+        
+        # Clamp to reasonable range to prevent numerical issues
+        sdr = np.clip(sdr, -100.0, 100.0)
+        
         return sdr
     
     def signal_to_interference_ratio(self, pred: torch.Tensor, target: torch.Tensor) -> torch.Tensor:

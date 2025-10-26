@@ -10,8 +10,8 @@ param(
 )
 
 # Configuration
-$DATA_ROOT = ".\data"
-$DOWNLOAD_DIR = ".\downloads"
+$DATA_ROOT = "D:\soundspaces_data"
+$DOWNLOAD_DIR = "D:\soundspaces_data\downloads"
 $SAMPLE_RATE = 16000
 $AUDIO_LENGTH = 4.0
 

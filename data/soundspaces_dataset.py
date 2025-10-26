@@ -242,8 +242,8 @@ class SoundSpacesDataset(Dataset):
         target_audio = self._convolve_audio(source_audio, rir)
         
         # Extract poses
-        listener_pose = self._extract_pose(sample['receiver_pose'])
-        speaker_pose = self._extract_pose(sample['source_pose'])
+        listener_pose = self._extract_pose(sample['receiver_pose'], is_listener=True)
+        speaker_pose = self._extract_pose(sample['source_pose'], is_listener=False)
         
         # Apply augmentation if enabled
         if self.augmentation and self.split == "train":
@@ -322,19 +322,41 @@ class SoundSpacesDataset(Dataset):
         elif len(convolved) < self.audio_samples:
             convolved = np.pad(convolved, (0, self.audio_samples - len(convolved)))
         
+        # CRITICAL FIX: Normalize to prevent scale mismatch
+        # Convolution can amplify signal massively (30x+), but model expects [-1, 1] range
+        max_val = np.abs(convolved).max()
+        if max_val > 0:
+            convolved = convolved / max_val
+        
         return torch.from_numpy(convolved.astype(np.float32))
     
-    def _extract_pose(self, pose_data: Dict[str, Any]) -> torch.Tensor:
+    def _extract_pose(self, pose_data, is_listener: bool = False) -> torch.Tensor:
         """Extract pose vector from pose data."""
-        # Default pose format: [x, y, z, roll, pitch, yaw]
-        pose = [
-            pose_data.get('position', {}).get('x', 0.0),
-            pose_data.get('position', {}).get('y', 0.0),
-            pose_data.get('position', {}).get('z', 0.0),
-            pose_data.get('orientation', {}).get('roll', 0.0),
-            pose_data.get('orientation', {}).get('pitch', 0.0),
-            pose_data.get('orientation', {}).get('yaw', 0.0)
-        ]
+        # Handle different pose formats
+        if isinstance(pose_data, (tuple, list)):
+            # Simple position tuple: (x, y, z)
+            pose = list(pose_data[:3])  # Ensure only 3 elements
+            # Pad listener pose with zero orientation
+            if is_listener and len(pose) == 3:
+                pose.extend([0.0, 0.0, 0.0])  # Add [roll, pitch, yaw] = [0, 0, 0]
+        elif isinstance(pose_data, dict):
+            # Dictionary format: {position: {x, y, z}, orientation: {roll, pitch, yaw}}
+            pose = [
+                pose_data.get('position', {}).get('x', 0.0),
+                pose_data.get('position', {}).get('y', 0.0),
+                pose_data.get('position', {}).get('z', 0.0),
+            ]
+            if is_listener:
+                pose.extend([
+                    pose_data.get('orientation', {}).get('roll', 0.0),
+                    pose_data.get('orientation', {}).get('pitch', 0.0),
+                    pose_data.get('orientation', {}).get('yaw', 0.0)
+                ])
+        else:
+            # Fallback
+            pose = [0.0, 0.0, 0.0]
+            if is_listener:
+                pose.extend([0.0, 0.0, 0.0])
         
         return torch.tensor(pose, dtype=torch.float32)
     

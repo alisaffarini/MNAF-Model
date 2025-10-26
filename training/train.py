@@ -4,6 +4,7 @@ Implements GPU-enabled training with experiment management and logging.
 """
 
 import os
+import sys
 import yaml
 import torch
 import torch.nn as nn
@@ -16,6 +17,10 @@ import argparse
 from pathlib import Path
 import json
 from datetime import datetime
+
+# Add repo root to path
+repo_root = Path(__file__).parent.parent
+sys.path.insert(0, str(repo_root))
 
 # Import MNAF components
 from models import MNAFModel, MNAFWithPhysicsHooks
@@ -165,13 +170,11 @@ class MNAFTrainer:
     
     def _create_model(self) -> nn.Module:
         """Create MNAF model."""
-        model_config = self.config['model']
-        
-        # Choose model type based on config
+        # Pass full config to model (it expects config['model'] internally)
         if self.config.get('experiment', {}).get('use_physics_hooks', False):
-            model = MNAFWithPhysicsHooks(model_config)
+            model = MNAFWithPhysicsHooks(self.config)
         else:
-            model = MNAFModel(model_config)
+            model = MNAFModel(self.config)
         
         return model
     
@@ -179,17 +182,21 @@ class MNAFTrainer:
         """Create optimizer."""
         optimizer_config = self.config['training']
         
+        # Convert to float in case YAML loads as string
+        lr = float(optimizer_config['learning_rate'])
+        wd = float(optimizer_config.get('weight_decay', 0))
+        
         if optimizer_config['optimizer'].lower() == 'adam':
             optimizer = optim.Adam(
                 self.model.parameters(),
-                lr=optimizer_config['learning_rate'],
-                weight_decay=optimizer_config.get('weight_decay', 0)
+                lr=lr,
+                weight_decay=wd
             )
         elif optimizer_config['optimizer'].lower() == 'adamw':
             optimizer = optim.AdamW(
                 self.model.parameters(),
-                lr=optimizer_config['learning_rate'],
-                weight_decay=optimizer_config.get('weight_decay', 0)
+                lr=lr,
+                weight_decay=wd
             )
         else:
             raise ValueError(f"Unsupported optimizer: {optimizer_config['optimizer']}")
@@ -282,7 +289,13 @@ class MNAFTrainer:
         epoch_loss = 0.0
         epoch_metrics = {}
         
+        # Zero gradients at start
+        self.optimizer.zero_grad()
+        
         progress_bar = tqdm(self.train_loader, desc=f"Epoch {self.current_epoch}")
+        
+        # Gradient accumulation
+        accumulation_steps = self.config['hardware'].get('gradient_accumulation_steps', 1)
         
         for batch_idx, batch in enumerate(progress_bar):
             # Move data to device
@@ -295,8 +308,6 @@ class MNAFTrainer:
             target_audio = target_audio.to(self.device)
             
             # Forward pass
-            self.optimizer.zero_grad()
-            
             predicted_audio = self.model(
                 visual_image=visual_image,
                 source_audio=source_audio,
@@ -304,16 +315,24 @@ class MNAFTrainer:
                 speaker_pose=speaker_pose
             )
             
-            # Compute loss
+            # Compute loss (scale by accumulation steps)
             loss_dict = self.criterion(predicted_audio, target_audio, return_components=True)
-            loss = loss_dict['total_loss']
+            loss = loss_dict['total_loss'] / accumulation_steps
             
             # Backward pass
             loss.backward()
-            self.optimizer.step()
+            
+            # Update weights every accumulation_steps
+            if (batch_idx + 1) % accumulation_steps == 0:
+                self.optimizer.step()
+                self.optimizer.zero_grad()
+                
+                # Clear CUDA cache periodically
+                if torch.cuda.is_available():
+                    torch.cuda.empty_cache()
             
             # Update metrics
-            epoch_loss += loss.item()
+            epoch_loss += loss.item() * accumulation_steps  # Unscale for logging
             
             # Log batch metrics
             if batch_idx % self.config['logging']['log_interval'] == 0:
@@ -379,11 +398,22 @@ class MNAFTrainer:
                     if key not in epoch_metrics:
                         epoch_metrics[key] = []
                     epoch_metrics[key].append(value)
+                
+                # Clear cache periodically
+                if torch.cuda.is_available():
+                    torch.cuda.empty_cache()
         
         # Compute epoch averages
         epoch_loss /= len(self.val_loader)
         for key in epoch_metrics:
-            epoch_metrics[key] = np.mean(epoch_metrics[key])
+            # Filter out non-finite values (inf, -inf, nan) before averaging
+            values = np.array(epoch_metrics[key])
+            finite_values = values[np.isfinite(values)]
+            if len(finite_values) > 0:
+                epoch_metrics[key] = np.mean(finite_values)
+            else:
+                # If all values are non-finite, use a default
+                epoch_metrics[key] = -100.0 if 'sdr' in key.lower() else 0.0
         
         return {
             'loss': epoch_loss,

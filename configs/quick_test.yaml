@@ -1,0 +1,94 @@
+# Quick Test Configuration - MNAF
+# Use this for fast validation that everything works
+# Much smaller/faster than default.yaml
+
+model:
+  # Visual Encoder (ResNet18)
+  visual_encoder:
+    pretrained: true
+    freeze_weights: true  # Frozen for faster training
+    feature_dim: 256      # Reduced from 512
+    input_size: [3, 224, 224]
+  
+  # Pose Encoder (MLP)
+  pose_encoder:
+    input_dim: 9
+    hidden_dims: [64, 128, 256]  # Smaller
+    output_dim: 64                # Reduced from 128
+    activation: "relu"
+  
+  # Conformer (Visual-Acoustic Fusion)
+  conformer:
+    input_dim: 256       # Matches visual_encoder.feature_dim
+    audio_dim: 1
+    hidden_dim: 128      # Reduced from 256
+    num_heads: 4         # Reduced from 8
+    num_layers: 3        # Reduced from 6
+    dropout: 0.1
+  
+  # Acoustic Synthesis Block
+  acoustic_synthesis:
+    input_dim: 128       # Matches conformer.hidden_dim
+    pose_dim: 64         # Matches pose_encoder.output_dim
+    hidden_dims: [256, 128, 64]  # Smaller
+    output_dim: 1
+    kernel_size: 3
+    dilation_rates: [1, 2, 4]  # Fewer dilations
+    use_gating: true
+
+# Training Configuration
+training:
+  batch_size: 4         # Small batch for fast iteration
+  num_epochs: 10        # Just 10 epochs for testing
+  learning_rate: 1e-4
+  weight_decay: 1e-5
+  optimizer: "adamw"
+  scheduler: "cosine"
+  warmup_epochs: 2      # Reduced from 5
+  
+  # Loss weights
+  loss_weights:
+    waveform: 1.0
+    spectrogram: 0.5
+    perceptual: 0.1
+  
+  # Audio processing
+  sample_rate: 16000
+  audio_length: 2.0     # Reduced from 4.0 seconds (faster)
+  hop_length: 256
+  n_fft: 1024
+
+# Data Configuration
+data:
+  dataset_path: "./data/soundspaces"
+  train_split: 0.8
+  val_split: 0.1
+  test_split: 0.1
+  num_workers: 2        # Reduced from 4
+  pin_memory: true
+  
+  # Data augmentation
+  augmentation:
+    audio_noise: 0.01
+    audio_shift: 0.1
+    image_flip: 0.5
+
+# Hardware Configuration
+hardware:
+  device: "cuda"
+  mixed_precision: false  # Disabled for debugging
+  gradient_accumulation_steps: 1
+
+# Logging and Checkpointing
+logging:
+  log_dir: "./logs"
+  log_interval: 10       # More frequent logging
+  save_interval: 5       # Save every 5 epochs
+  eval_interval: 2       # Evaluate every 2 epochs
+  
+# Experiment Configuration
+experiment:
+  name: "mnaf_quick_test"
+  description: "Quick test run for validation"
+  tags: ["test", "quick", "validation"]
+

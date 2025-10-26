@@ -1,0 +1,93 @@
+# Production Training Configuration for RTX 3070 Ti Laptop GPU (8GB VRAM)
+# Optimized for long training run with external drive storage
+
+model:
+  # Visual Encoder (ResNet18) - Frozen for efficiency
+  visual_encoder:
+    pretrained: true
+    freeze_weights: true  # Saves memory and speeds up training
+    feature_dim: 512
+    input_size: [3, 224, 224]
+  
+  # Pose Encoder (MLP)
+  pose_encoder:
+    input_dim: 9  # 3D pos + 3D rot for listener + 3D pos for speaker
+    hidden_dims: [128, 256, 512]
+    output_dim: 128
+    activation: "relu"
+  
+  # Conformer (Visual-Acoustic Fusion)
+  conformer:
+    input_dim: 512
+    audio_dim: 1
+    hidden_dim: 256
+    num_heads: 8
+    num_layers: 6
+    dropout: 0.1
+  
+  # Acoustic Synthesis Block
+  acoustic_synthesis:
+    input_dim: 256
+    pose_dim: 128
+    hidden_dims: [512, 256, 128]
+    output_dim: 1  # Mono audio
+    kernel_size: 3
+    dilation_rates: [1, 2, 4, 8]
+    use_gating: true
+
+# Training Configuration - Optimized for RTX 3070 Ti (8GB)
+training:
+  batch_size: 8              # Optimized for 8GB VRAM with mixed precision
+  num_epochs: 200            # Long training for thorough learning
+  learning_rate: 1e-4
+  weight_decay: 1e-5
+  optimizer: "adamw"
+  scheduler: "cosine"
+  warmup_epochs: 10          # Longer warmup for stability
+  
+  # Loss weights
+  loss_weights:
+    waveform: 1.0
+    spectrogram: 0.5
+    perceptual: 0.1
+  
+  # Audio processing
+  sample_rate: 16000
+  audio_length: 4.0          # 4 seconds - good balance
+  hop_length: 256
+  n_fft: 1024
+
+# Data Configuration - External D: drive
+data:
+  dataset_path: "D:/soundspaces_data"     # Main data on D: drive
+  train_split: 0.8
+  val_split: 0.1
+  test_split: 0.1
+  num_workers: 4             # Parallel data loading
+  pin_memory: true           # Faster GPU transfer
+
+  # Data augmentation
+  augmentation:
+    audio_noise: 0.01
+    audio_shift: 0.1
+    image_flip: 0.5
+
+# Hardware Configuration - RTX 3070 Ti optimized
+hardware:
+  device: "cuda"
+  mixed_precision: true      # CRITICAL for 8GB VRAM - saves ~40% memory
+  gradient_accumulation_steps: 1
+
+# Logging and Checkpointing - Save to D: drive
+logging:
+  log_dir: "D:/mnaf_experiments/logs"
+  log_interval: 50           # Log every 50 batches
+  save_interval: 5           # Save checkpoint every 5 epochs
+  eval_interval: 5           # Validate every 5 epochs
+  
+# Experiment Configuration
+experiment:
+  name: "mnaf_production_v1"
+  description: "Production training run - RTX 3070 Ti - 200 epochs - Full dataset"
+  tags: ["production", "rtx3070ti", "long_training", "baseline"]
+

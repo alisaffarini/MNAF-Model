@@ -94,9 +94,26 @@ class SpectrogramLoss(nn.Module):
         Returns:
             Spectrogram loss scalar
         """
+        # Create window tensor on same device as input
+        window = torch.hann_window(self.win_length, device=pred.device)
+        
         # Compute STFT
-        pred_stft = torch.stft(pred, **self.stft_params)
-        target_stft = torch.stft(target, **self.stft_params)
+        pred_stft = torch.stft(
+            pred, 
+            n_fft=self.n_fft,
+            hop_length=self.hop_length,
+            win_length=self.win_length,
+            window=window,
+            return_complex=True
+        )
+        target_stft = torch.stft(
+            target,
+            n_fft=self.n_fft,
+            hop_length=self.hop_length,
+            win_length=self.win_length,
+            window=window,
+            return_complex=True
+        )
         
         # Get magnitude spectrograms
         pred_mag = torch.abs(pred_stft)
@@ -161,6 +178,10 @@ class PerceptualLoss(nn.Module):
         Returns:
             Perceptual loss scalar
         """
+        # Move mel_transform to same device as input
+        if self.mel_transform.mel_scale.fb.device != pred.device:
+            self.mel_transform = self.mel_transform.to(pred.device)
+        
         # Compute mel spectrograms
         pred_mel = self.mel_transform(pred)
         target_mel = self.mel_transform(target)

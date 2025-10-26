@@ -1,0 +1,82 @@
+# Stable Training Config - Proven settings for convergence
+# Key fixes: Lower LR, no gradient accumulation, simpler loss
+
+model:
+  visual_encoder:
+    pretrained: true
+    freeze_weights: true
+    feature_dim: 512
+    input_size: [3, 224, 224]
+  
+  pose_encoder:
+    input_dim: 9
+    hidden_dims: [128, 256, 512]
+    output_dim: 128
+    activation: "relu"
+  
+  conformer:
+    input_dim: 512
+    audio_dim: 1
+    hidden_dim: 128
+    num_heads: 4
+    num_layers: 1              # Keep at 1 for stability
+    dropout: 0.15              # Slightly higher for regularization
+  
+  acoustic_synthesis:
+    input_dim: 128
+    pose_dim: 128
+    hidden_dims: [256, 128]
+    output_dim: 1
+    kernel_size: 3
+    dilation_rates: [1, 2, 4]
+    use_gating: true
+
+training:
+  batch_size: 1
+  num_epochs: 50
+  learning_rate: 3e-5          # MUCH lower - key fix!
+  weight_decay: 1e-5
+  optimizer: "adamw"
+  scheduler: "cosine"
+  warmup_epochs: 5             # Longer warmup
+  
+  loss_weights:
+    waveform: 1.0
+    spectrogram: 0.5           # Reduced from 1.0
+    perceptual: 0.0            # Disabled
+    multiscale: 0.3            # Reduced from 0.5
+  
+  sample_rate: 16000
+  audio_length: 0.5
+  hop_length: 256
+  n_fft: 512
+
+data:
+  dataset_path: "D:/soundspaces_data"
+  train_split: 0.8
+  val_split: 0.1
+  test_split: 0.1
+  num_workers: 0
+  pin_memory: true
+  
+  augmentation:
+    audio_noise: 0.01          # Reduced
+    audio_shift: 0.1           # Reduced
+    image_flip: 0.5
+
+hardware:
+  device: "cuda"
+  mixed_precision: true
+  gradient_accumulation_steps: 1    # DISABLED - key fix!
+
+logging:
+  log_dir: "D:/mnaf_experiments/logs"
+  log_interval: 100
+  save_interval: 5
+  eval_interval: 5
+  
+experiment:
+  name: "mnaf_stable"
+  description: "Stable training with proven hyperparameters"
+  tags: ["stable", "low_lr", "converges"]
+

@@ -10,7 +10,7 @@ from typing import Dict, Any, Optional, Tuple
 from .visual_encoder import VisualEncoder
 from .conformer import VisualAcousticConformer
 from .acoustic_synthesis import AcousticSynthesisBlock
-from ..utils.positional_encoding import PoseEncoder
+from utils.positional_encoding import PoseEncoder
 
 
 class MNAFModel(nn.Module):
